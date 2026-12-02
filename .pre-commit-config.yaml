@@ -1,0 +1,33 @@
+repos:
+  # 1. Базові перевірки гігієни коду (пробіли, кінець файлу, конфлікти git)
+  - repo: https://github.com/pre-commit/pre-commit-hooks
+    rev: v4.6.0
+    hooks:
+      - id: trailing-whitespace         # видаляє зайві пробіли в кінці рядків
+      - id: end-of-file-fixer          # гарантує порожній рядок в кінці файлу
+      - id: check-yaml                 # базовий парсинг yaml
+        args: [--unsafe]               # дозволяє кастомні теги в helm/k8s
+      - id: check-json                 # перевірка валідності json
+      - id: check-added-large-files    # блокує випадковий комміт файлів > 500KB
+      - id: check-merge-conflict       # блокує випадкові рядки <<<<<<< HEAD
+
+
+  - repo: https://github.com/adrienverge/yamllint
+    rev: v1.35.1
+    hooks:
+      - id: yamllint
+        args: [-d, '{extends: relaxed, rules: {line-length: disable}}']
+
+  # 3. Блискавичний лінтер і форматер Python для наших мікросервісів
+  - repo: https://github.com/astral-sh/ruff-pre-commit
+    rev: v0.4.4
+    hooks:
+      - id: ruff                       # перевіряє помилки в Python
+        args: [--fix]                  # автоматично виправляє прості помилки
+      - id: ruff-format                # форматує Python код за стандартом PEP8
+
+  # 4. Перевірка Bash скриптів (для скриптів у каталозі scripts/)
+  - repo: https://github.com/koalaman/shellcheck-pre-commit
+    rev: v0.10.0
+    hooks:
+      - id: shellcheck

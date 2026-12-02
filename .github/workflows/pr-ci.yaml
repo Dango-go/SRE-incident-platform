@@ -1,0 +1,69 @@
+name: PR Code Quality & Security Gate
+
+on:
+  pull_request:
+    branches:
+      - main
+    paths-ignore:
+      - 'docs/**'
+      - '*.md'
+
+jobs:
+  lint-and-hygiene:
+    name: Linting & Manifest Hygiene
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout Source Code
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: Run Pre-commit Hooks (yamllint, ruff, shellcheck)
+        uses: pre-commit/action@v3.0.1
+
+      - name: Validate Kustomize Overlays
+        run: |
+          kubectl kustomize cluster/apps/overlays/stage > /dev/null
+          kubectl kustomize cluster/apps/overlays/prod > /dev/null
+
+  security-sast:
+    name: Secret & Code Security (SAST)
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout Source Code
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Gitleaks (Detect Hardcoded Secrets)
+        uses: gitleaks/gitleaks-action@v2
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Semgrep (Static Application Security Testing)
+        run: |
+          python3 -m pip install semgrep
+          semgrep --config=auto --error --exclude='tests/' services/
+
+  unit-tests:
+    name: Python Unit Tests
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout Source Code
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: Run Unit Tests
+        run: |
+          python3 -m pip install pytest
+          python3 -m pip install -r requirements.txt
+          pytest -v || [ $? -eq 5 ]

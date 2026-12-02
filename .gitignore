@@ -1,0 +1,52 @@
+# IDE & System
+.idea/
+.vscode/
+*.swp
+*.DS_Store
+
+
+# Python
+.venv/
+__pycache__/
+*.pyc
+*.pyo
+*.pyd
+*.egg-info/
+dist/
+build/
+# Databases
+*.db
+*.sqlite
+*.sqlite3
+
+# Terraform & Terragrunt
+.terraform/
+.terragrunt-cache/
+*.tfstate
+*.tfstate.*
+crash.log
+crash.*.log
+override.tf
+override.tf.json
+*_override.tf
+*_override.tf.json
+.terraformrc
+terraform.rc
+*.tfvars
+*.tfplan
+crash.log
+
+# Secrets
+.env
+*.env
+credentials.json
+*-key.json
+*.pem
+*.key
+
+# Scripts
+deploy.sh
+
+# Docs
+*.md
+#!README.md

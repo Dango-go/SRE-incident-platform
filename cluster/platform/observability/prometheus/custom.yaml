@@ -1,0 +1,249 @@
+# Prometheus Operator (Controller Manager for Monitoring CRDs)
+prometheusOperator:
+  enabled: true
+
+  resources:
+    requests:
+      cpu: 100m
+      memory: 256Mi
+    limits:
+      cpu: 500m
+      memory: 512Mi
+
+  securityContext:
+    allowPrivilegeEscalation: false
+    readOnlyRootFilesystem: true
+    capabilities:
+      drop:
+        - ALL
+
+  serviceMonitor:
+    selfMonitor: true
+    interval: 30s
+    scrapeTimeout: 10s
+
+# Prometheus Core Server (TSDB Engine)
+prometheus:
+  enabled: true
+
+  prometheusSpec:
+    # High Availability (2 instances scraping simultaneously for zero downtime)
+    replicas: 2
+
+    # Retention policies (15 days or maximum 45Gi storage consumption)
+    retention: 15d
+    retentionSize: "45GiB"
+
+    scrapeInterval: 15s
+    evaluationInterval: 15s
+
+    # Dynamic Discovery: Match all ServiceMonitors & PodMonitors across the cluster
+    # Use empty selectors to match all ServiceMonitors & PodMonitors in the cluster
+    serviceMonitorSelector:
+      matchLabels:
+        release: prometheus-stack
+      matchExpressions:
+        - key: app.kubernetes.io/tool
+          operator: In
+          values:
+            - argocd
+    podMonitorSelectorNilUsesHelmValues: false
+    podMonitorSelector: {}
+    ruleSelectorNilUsesHelmValues: false
+    ruleSelector: {}
+    serviceMonitorNamespaceSelector: {}
+
+    # Persistent Storage backed by AWS EBS gp3
+    storageSpec:
+      volumeClaimTemplate:
+        spec:
+          storageClassName: "gp3"
+          accessModes: ["ReadWriteOnce"]
+          resources:
+            requests:
+              storage: 15Gi
+
+    resources:
+      requests:
+        cpu: 250m
+        memory: 512Mi
+      limits:
+        cpu: 1000m
+        memory: 1024Mi
+
+    # Hardened security context
+    securityContext:
+      runAsNonRoot: true
+      runAsUser: 1000
+      runAsGroup: 2000
+      fsGroup: 2000
+
+    # Distribute Prometheus replicas across failure domains (different AWS AZs)
+    topologySpreadConstraints:
+      - maxSkew: 1
+        topologyKey: topology.kubernetes.io/zone
+        whenUnsatisfiable: ScheduleAnyway
+        labelSelector:
+          matchLabels:
+            app.kubernetes.io/name: prometheus
+
+    podAntiAffinity: "soft"
+
+    # Ingress via AWS ALB (Optional internal management access)
+    ingress:
+      enabled: false
+
+# Alertmanager (Notification Router & Alert Deduplication)
+alertmanager:
+  enabled: true
+
+  alertmanagerSpec:
+    # High Availability mesh peer cluster
+    replicas: 2
+
+    storage:
+      volumeClaimTemplate:
+        spec:
+          storageClassName: "gp3"
+          accessModes: ["ReadWriteOnce"]
+          resources:
+            requests:
+              storage: 5Gi
+
+    resources:
+      requests:
+        cpu: 50m
+        memory: 128Mi
+      limits:
+        cpu: 150m
+        memory: 256Mi
+
+    securityContext:
+      runAsNonRoot: true
+      runAsUser: 1000
+      runAsGroup: 2000
+      fsGroup: 2000
+
+  # Alertmanager routing and notification channels
+  config:
+    global:
+      resolve_timeout: 5m
+
+    route:
+      group_by: ['namespace', 'alertname', 'job']
+      group_wait: 30s
+      group_interval: 5m
+      repeat_interval: 4h
+      receiver: "default-webhook"
+      routes:
+        - matchers:
+            - severity = critical
+          receiver: "critical-notifications"
+          continue: true
+
+    receivers:
+      - name: "default-webhook"
+        slack_configs:
+          - api_url: "${SLACK_WEBHOOK_URL}"
+            channel: "#alerts"
+            send_resolved: true
+
+      - name: "critical-notifications"
+        slack_configs:
+          - api_url: "${SLACK_WEBHOOK_URL}"
+            channel: "#alerts"
+            send_resolved: true
+
+# Grafana (Visualization & Dashboards)
+grafana:
+  enabled: true
+
+  adminPassword: "prom-operator"
+
+  resources:
+    requests:
+      cpu: 100m
+      memory: 128Mi
+    limits:
+      cpu: 250m
+      memory: 512Mi
+
+  persistence:
+    enabled: true
+    storageClassName: "gp3"
+    size: 5Gi
+    accessModes: ["ReadWriteOnce"]
+
+  # AWS Load Balancer Controller Ingress for Grafana UI
+  ingress:
+    enabled: true
+    ingressClassName: "alb"
+    annotations:
+      alb.ingress.kubernetes.io/scheme: "internet-facing" # open to public
+      alb.ingress.kubernetes.io/target-type: "ip"
+      alb.ingress.kubernetes.io/listen-ports: '[{"HTTP": 80}]'
+      #alb.ingress.kubernetes.io/ssl-redirect: "443"
+      alb.ingress.kubernetes.io/backend-protocol: "HTTP"
+      alb.ingress.kubernetes.io/tags: "Environment=mgmt,Project=TotemOps,Owner=DevOps"
+      alb.ingress.kubernetes.io/group.name: "mgmt-group"
+    hosts:
+      - "grafana.daanggo.com"
+
+
+  # Sidecar auto-loaders: Scan cluster ConfigMaps for custom dashboards & datasources
+  sidecar:
+    dashboards:
+      enabled: true
+      label: "grafana_dashboard"
+      labelValue: "1"
+      searchNamespace: "ALL"
+    datasources:
+      enabled: true
+      label: "grafana_datasource"
+      labelValue: "1"
+      defaultDatasourceEnabled: true
+
+# Node Exporter (Hardware & OS Syscall Metrics DaemonSet)
+nodeExporter:
+  enabled: true
+
+  resources:
+    requests:
+      cpu: 50m
+      memory: 64Mi
+    limits:
+      cpu: 150m
+      memory: 128Mi
+
+# kube-state-metrics (Kubernetes Resource State & Health Observer)
+kube-state-metrics:
+  enabled: true
+
+  resources:
+    requests:
+      cpu: 100m
+      memory: 128Mi
+    limits:
+      cpu: 300m
+      memory: 256Mi
+
+# Built-in Alerting & Health Rules
+defaultRules:
+  create: true
+  rules:
+    alertmanager: true
+    etcd: false # Managed by AWS EKS Control Plane
+    k8s: true
+    kubeApiserver: false # Managed by AWS EKS Control Plane
+    kubeApiserverAvailability: false
+    kubelet: true
+    kubeProxy: true
+    kubernetesApps: true
+    kubernetesResources: true
+    kubernetesStorage: true
+    kubernetesSystem: true
+    node: true
+    nodeExporterAlerting: true
+    nodeExporterRecording: true
+    prometheus: true
+    prometheusOperator: true

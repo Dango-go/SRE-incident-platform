@@ -1,0 +1,114 @@
+# 1. Core Server Configuration
+
+# Public URL where GitHub will send webhooks
+atlantisUrl: "http://atlantis.daanggo.com"
+
+# Allowed GitHub organizations/repositories
+orgAllowlist: "github.com/Dango-go/*"
+
+# Automatically plan on Pull Request open/update
+hidePrevPlanComments: true
+autoDiscoverMode: false
+
+
+# 2. GitHub Authentication & Webhook Secret
+# Credentials can be passed directly or via existing Kubernetes Secret
+github:
+  user: "Dango-go"
+  # Provide your GitHub Personal Access Token (PAT) with 'repo' scope
+  # Or reference an existing secret: secretName: "atlantis-github-secret"
+  token: ""
+  # The Webhook Secret generated in GitHub Settings -> Webhooks
+  secret: ""
+
+ 
+# 3. AWS ALB Ingress Configuration (matches mgmt-group shared ALB)
+ingress:
+  enabled: true
+  ingressClassName: "alb"
+  apiVersion: "networking.k8s.io/v1"
+  pathType: "Prefix"
+  paths:
+    - "/*"
+  host: "atlantis.daanggo.com"
+  annotations:
+    alb.ingress.kubernetes.io/scheme: "internet-facing"
+    alb.ingress.kubernetes.io/target-type: "ip"
+    alb.ingress.kubernetes.io/listen-ports: '[{"HTTP": 80}]'
+    # For HTTPS:
+    # alb.ingress.kubernetes.io/listen-ports: '[{"HTTP": 80}, {"HTTPS": 443}]'
+    # alb.ingress.kubernetes.io/ssl-redirect: "443"
+    alb.ingress.kubernetes.io/backend-protocol: "HTTP"
+    alb.ingress.kubernetes.io/group.name: "mgmt-group"
+    alb.ingress.kubernetes.io/tags: "Environment=mgmt,Project=TotemOps,Owner=DevOps"
+
+ 
+# 4. Storage & Persistence (AWS EBS gp3) 
+volumeClaim:
+  enabled: true
+  dataStorage: "10Gi"
+  storageClassName: "gp3"
+  accessModes: ["ReadWriteOnce"]
+
+ 
+# 5. Resources & Scaling 
+replicaCount: 1
+
+resources:
+  requests:
+    cpu: "200m"
+    memory: "512Mi"
+  limits:
+    cpu: "1000m"
+    memory: "1536Mi"
+
+
+# 6. Terragrunt Binary Injection (initContainer) 
+# Atlantis official image comes with standard Terraform.
+# We download and mount Terragrunt binary so Atlantis can run Terragrunt plans.
+initContainers:
+  - name: install-terragrunt
+    image: alpine:3.20
+    command:
+      - "sh"
+      - "-c"
+      - |
+        apk add --no-cache curl ca-certificates
+        echo "==> Downloading Terragrunt..."
+        curl -fsSL -o /custom-bin/terragrunt https://github.com/gruntwork-io/terragrunt/releases/download/v0.68.0/terragrunt_linux_amd64
+        chmod +x /custom-bin/terragrunt
+        echo "==> Terragrunt installed successfully!"
+    volumeMounts:
+      - name: custom-bin
+        mountPath: /custom-bin
+
+extraVolumes:
+  - name: custom-bin
+    emptyDir: {}
+
+extraVolumeMounts:
+  - name: custom-bin
+    mountPath: /custom-bin
+
+# Add /custom-bin to PATH so Atlantis sees the terragrunt command
+environment:
+  PATH: "/custom-bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"
+
+ 
+# 7. Server-Side Repo Configuration (Terragrunt Workflow)
+# Configures Atlantis to use Terragrunt for all directories under tf/
+repoConfig: |
+  ---
+  repos:
+    - id: /.*/
+      workflow: terragrunt
+      allowed_overrides: [workflow]
+      allow_custom_workflows: true
+  workflows:
+    terragrunt:
+      plan:
+        steps:
+          - run: terragrunt plan -input=false -no-color -out=$PLANFILE
+      apply:
+        steps:
+          - run: terragrunt apply -input=false $PLANFILE

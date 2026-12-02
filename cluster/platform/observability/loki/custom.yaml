@@ -1,0 +1,110 @@
+# Production Configuration for grafana/loki chart (GCP GCS-native)
+
+deploymentMode: SingleBinary
+
+loki:
+  auth_enabled: false
+
+  commonConfig:
+    replication_factor: 1
+    path_prefix: /var/loki
+
+  storage:
+    type: gcs
+    bucketNames:
+      chunks: totemops-loki-sre-mgmt-2026
+      ruler: totemops-loki-sre-mgmt-2026
+      admin: totemops-loki-sre-mgmt-2026
+
+  schemaConfig:
+    configs:
+      - from: "2024-04-01"
+        store: tsdb
+        object_store: gcs
+        schema: v13
+        index:
+          prefix: index_
+          period: 24h
+
+  limits_config:
+    retention_period: 168h
+    reject_old_samples: true
+    reject_old_samples_max_age: 168h
+    max_query_length: 721h
+    max_entries_limit_per_query: 5000
+    ingestion_rate_mb: 10
+    ingestion_burst_size_mb: 20
+
+  compactor:
+    working_directory: /var/loki/compactor
+    retention_enabled: true
+    retention_delete_delay: 2h
+
+serviceAccount:
+  create: true
+  name: loki
+  annotations:
+    iam.gke.io/gcp-service-account: "loki-gcs@totemops-mgmt.iam.gserviceaccount.com"
+
+singleBinary:
+  replicas: 1
+
+  persistence:
+    enabled: true
+    storageClass: "totem-ssd"
+    size: 20Gi
+    accessModes:
+      - ReadWriteOnce
+
+  resources:
+    requests:
+      cpu: 150m
+      memory: 256Mi
+    limits:
+      cpu: 1000m
+      memory: 1024Mi
+
+  securityContext:
+    runAsNonRoot: true
+    runAsUser: 10001
+    runAsGroup: 10001
+    fsGroup: 10001
+
+backend:
+  replicas: 0
+read:
+  replicas: 0
+write:
+  replicas: 0
+ingester:
+  replicas: 0
+querier:
+  replicas: 0
+queryFrontend:
+  replicas: 0
+queryScheduler:
+  replicas: 0
+distributor:
+  replicas: 0
+compactor:
+  replicas: 0
+indexGateway:
+  replicas: 0
+bloomGateway:
+  replicas: 0
+bloomPlanner:
+  replicas: 0
+
+chunksCache:
+  enabled: false
+resultsCache:
+  enabled: false
+
+gateway:
+  enabled: false
+ruler:
+  enabled: false
+lokiCanary:
+  enabled: false
+test:
+  enabled: false

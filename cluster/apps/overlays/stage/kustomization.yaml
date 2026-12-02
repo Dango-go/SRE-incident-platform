@@ -1,0 +1,33 @@
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+
+namespace: app
+
+resources:
+  - ../../base/bff-customer
+  - ../../base/catalog
+  - ../../base/order
+  - ../../base/inventory
+  - ../../base/payment
+  - ../../base/tracking
+  - ../../base/notification
+
+commonLabels:
+  app.kubernetes.io/managed-by: argocd
+  environment: stage
+
+images:
+  - name: bff-customer
+    newTag: latest
+  - name: catalog
+    newTag: latest
+  - name: order
+    newTag: latest
+  - name: inventory
+    newTag: latest
+  - name: payment
+    newTag: latest
+  - name: tracking
+    newTag: latest
+  - name: notification
+    newTag: latest
